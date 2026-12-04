@@ -805,4 +805,19 @@ pull();
 addEventListener('online', flush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+// Service worker: begitu versi baru aktif, muat ulang sekali supaya langsung kepakai
+// (tanpa ini perlu tutup-buka app dua kali). Saat lembar input terbuka, tunggu sampai ditutup.
+if ('serviceWorker' in navigator) {
+  let hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; } // pemasangan pertama: tidak perlu muat ulang
+    if (reloaded) return;
+    reloaded = true;
+    const go = () => (sheet.classList.contains('hidden') ? location.reload() : setTimeout(go, 1000));
+    go();
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+    .then((reg) => document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); }))
+    .catch(() => {});
+}
