@@ -80,7 +80,9 @@ function sumMonth(month, fn) {
   return s;
 }
 
-// Sisa bulan lalu (plus atau minus) dibawa ke bulan berikutnya.
+// Sisa bulan lalu (plus atau minus) dibawa ke bulan berikutnya, kecuali toggle-nya dimatikan per kategori
+// (disimpan di Pengaturan sebagai carry.<id> = off).
+const carryOn = (catId) => state.data.settings['carry.' + catId] !== 'off';
 // "Sisa kembali" mengurangi pemakaian amplop, bukan dihitung pemasukan.
 function envelope(catId, month) {
   const lims = limitList(catId);
@@ -93,7 +95,7 @@ function envelope(catId, month) {
     const base = valueAt(lims, m);
     const spent = sumNet(catId, m);
     res = { base, carry, budget: base + carry, spent };
-    carry = base + carry - spent;
+    carry = carryOn(catId) ? base + carry - spent : 0;
     m = shiftMonth(m, 1);
   }
   return res;
@@ -565,6 +567,7 @@ function catSheet(cat) {
     root.querySelector('#icons').innerHTML = Object.keys(CATEGORY_ICONS).map((k) => `<button class="${k === ic ? 'on' : ''}" data-icon="${k}" aria-label="${k}">${catIcon(k)}</button>`).join('');
     root.querySelector('#limitBox').classList.toggle('hidden', type !== 'keluar');
     root.querySelector('#homeRow').classList.toggle('hidden', type !== 'keluar');
+    root.querySelector('#carryRow').classList.toggle('hidden', type !== 'keluar');
   };
   openSheet(`
     <h3>${isNew ? 'Kategori baru' : 'Ubah kategori'}<button data-close aria-label="Tutup">${icon(UI.x)}</button></h3>
@@ -579,6 +582,8 @@ function catSheet(cat) {
     <div class="icon-pick" id="icons"></div>
     <div class="row" id="homeRow" style="padding:16px 0 0"><div class="mid"><b>Tampil di Beranda</b><small>Matikan kalau amplop ini tidak perlu dipantau tiap hari</small></div>
       <label class="toggle"><input type="checkbox" id="chome" ${c.home !== false ? 'checked' : ''}/><i></i></label></div>
+    <div class="row" id="carryRow" style="padding:16px 0 0"><div class="mid"><b>Sisa pindah ke bulan depan</b><small>Sisa (atau kelebihan) bulan lalu ikut dihitung ke jatah bulan ini</small></div>
+      <label class="toggle"><input type="checkbox" id="ccarry" ${carryOn(c.id) ? 'checked' : ''}/><i></i></label></div>
     ${isNew ? '' : `<div class="row" style="padding:16px 0 0"><div class="mid"><b>Aktif</b><small>Nonaktifkan untuk menyembunyikan tanpa menghapus riwayat</small></div>
       <label class="toggle"><input type="checkbox" id="cactive" ${c.active ? 'checked' : ''}/><i></i></label></div>`}
     <button class="btn" id="saveCat">Simpan</button>
@@ -598,6 +603,8 @@ function catSheet(cat) {
         actions.saveCategory({ id: c.id, name, type, icon: ic, color: c.color || '', order: c.order, active, home });
         const lim = digits(root.querySelector('#climit').value);
         if (type === 'keluar' && lim !== curLimit) actions.setLimit({ month: m, categoryId: c.id, limit: lim });
+        const carry = root.querySelector('#ccarry').checked;
+        if (type === 'keluar' && carry !== carryOn(c.id)) actions.setSetting('carry.' + c.id, carry ? 'on' : 'off');
         closeSheet(); toast('Kategori tersimpan');
       }
     });
