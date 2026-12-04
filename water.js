@@ -16,12 +16,15 @@ const SPREAD = 0.22;
 
 const tanks = new Map(); // key → state, bertahan antar-render supaya air tidak mulai dari nol lagi
 let raf = 0, last = 0, alpha = 0.5, dark = false, frame = 0, still = false;
+// hanya kotak yang kelihatan di layar yang dihitung & digambar
+const seen = new WeakSet();
+const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target))), { rootMargin: '80px' });
 
 function makeState(level) {
   return {
     h: new Float32Array(N), v: new Float32Array(N), tmpL: new Float32Array(N), tmpR: new Float32Array(N),
     pos: level, vel: 0, target: level, seed: Math.random() * 1000, nextDrip: 0, canvas: null, ctx: null, kind: 'ok',
-    w: 0, hgt: 0,
+    w: 0, hgt: 0, grad: null, gradKind: '',
   };
 }
 
@@ -36,7 +39,9 @@ export function mountWater(root, { motionOff }) {
     const changed = Math.abs(s.target - lvl) > 0.1;
     s.target = lvl;
     s.kind = cv.dataset.kind;
+    if (s.canvas && s.canvas !== cv) io.unobserve(s.canvas);
     s.canvas = cv;
+    io.observe(cv);
     s.ctx = cv.getContext('2d');
     s.w = 0; // paksa ukur ulang
     if (changed && !still) s.vel += (lvl > s.pos ? 1 : -1) * 0.4; // sentakan awal
@@ -59,6 +64,8 @@ function readTheme() {
 }
 
 function tick(now) {
+  // layar 120Hz (iPhone): cukup 60fps, sisanya dilewati supaya hemat baterai & tidak patah-patah
+  if (now - last < 14) { raf = requestAnimationFrame(tick); return; }
   const dt = Math.min(2.5, (now - last) / 16.667); // 1 = satu frame 60fps
   last = now;
   frame++;
@@ -67,6 +74,7 @@ function tick(now) {
   for (const [key, s] of tanks) {
     if (!s.canvas || !s.canvas.isConnected) { if (s.canvas) s.canvas = null; continue; }
     alive++;
+    if (!seen.has(s.canvas)) continue;
     if (!still) step(s, dt, now);
     draw(s, now);
   }
@@ -96,7 +104,7 @@ function step(s, dt, now) {
     s.h[i] += s.v[i] * dt;
   }
   // rambatan ke tetangga
-  for (let p = 0; p < 4; p++) {
+  for (let p = 0; p < 2; p++) {
     for (let i = 0; i < N; i++) {
       if (i > 0) { s.tmpL[i] = SPREAD * (s.h[i] - s.h[i - 1]); s.v[i - 1] += s.tmpL[i] * dt; }
       if (i < N - 1) { s.tmpR[i] = SPREAD * (s.h[i] - s.h[i + 1]); s.v[i + 1] += s.tmpR[i] * dt; }
@@ -121,7 +129,8 @@ function draw(s, now) {
   const cv = s.canvas, ctx = s.ctx;
   if (!s.w) {
     const r = cv.getBoundingClientRect();
-    const dpr = Math.min(3, devicePixelRatio || 1);
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    s.grad = null;
     s.w = r.width; s.hgt = r.height;
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -149,9 +158,11 @@ function draw(s, now) {
     ctx.lineTo(W + 2, H + 2);
     ctx.lineTo(-2, H + 2);
     ctx.closePath();
-    const g = ctx.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, c1); g.addColorStop(1, c2);
-    ctx.fillStyle = g;
+    if (!s.grad || s.gradKind !== s.kind) {
+      s.grad = ctx.createLinearGradient(0, 0, W, H);
+      s.grad.addColorStop(0, c1); s.grad.addColorStop(1, c2); s.gradKind = s.kind;
+    }
+    ctx.fillStyle = s.grad;
     ctx.globalAlpha = alpha * (layer ? 0.45 : 1);
     ctx.fill();
 

@@ -398,10 +398,10 @@ button:active, .nav a:active { transform: scale(.95); }
 .pill.on { animation: pop .35s cubic-bezier(.3,1.5,.5,1); }
 
 /* sheet: isi muncul berurutan */
-.sheet.show > * { animation: rise .45s cubic-bezier(.2,.8,.2,1) both; }
-.sheet.show > *:nth-child(2) { animation-delay: .04s; } .sheet.show > *:nth-child(3) { animation-delay: .08s; }
-.sheet.show > *:nth-child(4) { animation-delay: .12s; } .sheet.show > *:nth-child(5) { animation-delay: .16s; }
-.sheet.show > *:nth-child(n+6) { animation-delay: .2s; }
+.sheet.show > .sheet-body > * { animation: rise .45s cubic-bezier(.2,.8,.2,1) both; }
+.sheet.show > .sheet-body > *:nth-child(2) { animation-delay: .04s; } .sheet.show > .sheet-body > *:nth-child(3) { animation-delay: .08s; }
+.sheet.show > .sheet-body > *:nth-child(4) { animation-delay: .12s; } .sheet.show > .sheet-body > *:nth-child(5) { animation-delay: .16s; }
+.sheet.show > .sheet-body > *:nth-child(n+6) { animation-delay: .2s; }
 
 /* tombol plus: ikon berputar saat ditekan */
 .fab .ic { transition: transform .35s cubic-bezier(.3,1.5,.5,1); }
@@ -471,3 +471,14 @@ button:active, .nav a:active { transform: scale(.95); }
 .water.water-cv { inset: 0; width: 100%; height: 100% !important; opacity: 1; transition: none; animation: none; transform: none; }
 :root[data-theme="dark"] { --mark-o: .62; }
 .target .mark { --mark: color-mix(in srgb, #11998e 45%, var(--text)); }
+
+/* ---------- Amplop sebagai kotak air ---------- */
+.env.off { opacity: .5; }
+.env .foot span + span { color: var(--muted); font-weight: 400; }
+.target .t-edit { position: relative; z-index: 2; margin-top: 10px; }
+
+/* ---------- Performa ----------
+   Latar halaman polos, jadi blur di kartu biasa tidak terlihat bedanya tapi berat di iPhone.
+   Blur hanya dipakai di yang memang menimpa sesuatu: kartu yang naik ke header, nav, sheet. */
+.wrap .glass:not(.lift) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.tank { contain: paint; }

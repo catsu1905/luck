@@ -267,10 +267,47 @@ function monthPill() {
   </div>`;
 }
 
-function viewHome() {
-  const m = state.month;
+// kartu amplop berisi air: air = sisa amplop, makin dipakai makin surut.
+// mode 'cat' (Beranda) → ketuk untuk catat; mode 'edit' (tab Amplop) → ketuk untuk ubah kategori
+function envCard(c, e, mode) {
+  const used = e.budget > 0 ? Math.round((e.spent / e.budget) * 100) : (e.spent > 0 ? 100 : 0);
+  const rest = e.budget > 0 ? Math.max(0, 100 - used) : 0;
+  const lv = rest > 30 ? 'ok' : rest > 10 ? 'warn' : 'bad';
+  const left = e.budget - e.spent;
+  const carry = e.carry ? `<div class="fig num">${e.carry > 0 ? 'termasuk +' + short(e.carry) : 'dipotong ' + short(-e.carry)} bln lalu</div>` : '';
+  const attr = mode === 'edit' ? `data-edit-cat="${c.id}"` : `data-cat="${c.id}"`;
+  const off = mode === 'edit' && !c.active;
+  const tags = mode === 'edit' ? (off ? 'Nonaktif' : c.home === false ? 'Tidak di Beranda' : '') : '';
+  const foot = e.budget > 0 ? used + '% terpakai' : 'Tanpa limit';
+  const big = e.budget > 0 || mode !== 'edit'
+    ? `${count('env-' + c.id, left, 'short')}<small>${left >= 0 ? 'sisa' : 'lewat'}</small>`
+    : `${count('env-' + c.id, e.spent, 'short')}<small>terpakai</small>`;
+  return `<button class="env glass tank${off ? ' off' : ''}" ${attr}>
+    ${water('env-' + c.id, rest, lv)}
+    <span class="mark" style="--mark:${catColor(c)}">${catIcon(c.icon)}</span>
+    <div class="name">${esc(c.name)}</div>
+    <div class="big num ${left < 0 && e.budget > 0 ? 't-bad' : ''}">${big}</div>
+    <div class="fig num">${e.budget > 0 ? 'dari ' + short(e.budget) : mode === 'edit' ? 'ketuk untuk atur limit' : ''}</div>${carry}
+    <div class="foot"><span class="num t-${lv}">${foot}</span>${tags ? `<span>${tags}</span>` : ''}</div>
+  </button>`;
+}
+
+// kartu pemasukan: air naik sesuai porsinya terhadap target bulan itu
+function incomeCard(c, m, tgt) {
+  const n = sumMonth(m, (t) => t.categoryId === c.id && t.type === 'masuk');
+  const pct = tgt ? Math.min(100, Math.round((n / tgt) * 100)) : (n ? 100 : 0);
+  return `<button class="env glass tank${c.active ? '' : ' off'}" data-edit-cat="${c.id}">
+    ${water('inc-' + c.id, pct, 'target')}
+    <span class="mark" style="--mark:${catColor(c)}">${catIcon(c.icon)}</span>
+    <div class="name">${esc(c.name)}</div>
+    <div class="big num">${count('inc-' + c.id, n, 'short')}<small>masuk</small></div>
+    <div class="fig num">${tgt ? pct + '% dari target' : 'bulan ini'}</div>
+    <div class="foot"><span class="num">${c.active ? '' : 'Nonaktif'}</span></div>
+  </button>`;
+}
+
+function targetCard(m) {
   const inc = sumMonth(m, (t) => t.type === 'masuk');
-  const out = sumMonth(m, (t) => t.type === 'keluar') - sumMonth(m, (t) => t.type === 'kembali');
   const tgt = targetAt(m);
   const isPast = m < monthOf(today());
   const tPct = tgt ? Math.round((inc / tgt) * 100) : 0;
@@ -292,26 +329,19 @@ function viewHome() {
       <div class="sub">${status}</div>`;
   }
 
+  return targetHtml;
+}
+
+function viewHome() {
+  const m = state.month;
+  const inc = sumMonth(m, (t) => t.type === 'masuk');
+  const out = sumMonth(m, (t) => t.type === 'keluar') - sumMonth(m, (t) => t.type === 'kembali');
   const envs = cats().filter((c) => c.type === 'keluar' && c.active && c.home !== false)
     .map((c) => ({ c, e: envelope(c.id, m) }))
     .filter(({ e }) => e.budget > 0 || e.spent > 0);
   const totalLeft = envs.reduce((s, { e }) => s + Math.max(0, e.budget - e.spent), 0);
 
-  const envHtml = envs.length ? envs.map(({ c, e }) => {
-    const used = e.budget > 0 ? Math.round((e.spent / e.budget) * 100) : 100;
-    const rest = Math.max(0, 100 - used);          // air = sisa amplop, makin dipakai makin surut
-    const lv = rest > 30 ? 'ok' : rest > 10 ? 'warn' : 'bad';
-    const left = e.budget - e.spent;
-    const carry = e.carry ? `<div class="fig num">${e.carry > 0 ? 'termasuk +' + short(e.carry) : 'dipotong ' + short(-e.carry)} bln lalu</div>` : '';
-    return `<button class="env glass tank" data-cat="${c.id}">
-      ${water('env-' + c.id, rest, lv)}
-      <span class="mark" style="--mark:${catColor(c)}">${catIcon(c.icon)}</span>
-      <div class="name">${esc(c.name)}</div>
-      <div class="big num ${left < 0 ? 't-bad' : ''}">${count('env-' + c.id, left, 'short')}<small>${left >= 0 ? 'sisa' : 'lewat'}</small></div>
-      <div class="fig num">dari ${short(e.budget)}</div>${carry}
-      <div class="foot"><span class="num t-${lv}">${e.budget > 0 ? used + '% terpakai' : 'Tanpa limit'}</span></div>
-    </button>`;
-  }).join('') : `<div class="empty" style="grid-column:1/-1">Belum ada amplop. Buat di menu <b>Amplop</b>.</div>`;
+  const envHtml = envs.length ? envs.map(({ c, e }) => envCard(c, e, 'cat')).join('') : `<div class="empty" style="grid-column:1/-1">Belum ada amplop. Buat di menu <b>Amplop</b>.</div>`;
 
   const recent = txOfMonth(m).slice(0, 5);
   const bal = balance();
@@ -333,7 +363,7 @@ function viewHome() {
     </div>
   </header>
   <div class="wrap">
-    <div class="glass tank target lift">${targetHtml}</div>
+    <div class="glass tank target lift">${targetCard(m)}</div>
     <div class="sec-head"><h2>Amplop</h2><span class="aside num">Sisa total ${short(totalLeft)}</span></div>
     <div class="env-grid">${envHtml}</div>
     <div class="sec-head"><h2>Transaksi terakhir</h2><button class="link" data-go="riwayat">Lihat semua</button></div>
@@ -372,41 +402,22 @@ function viewRiwayat() {
     <div class="wrap"><div class="filters">${pills}</div>${body}</div>`;
 }
 
-function rowSub(c, e, m) {
-  if (!c.active) return 'Nonaktif';
-  if (c.type === 'masuk') {
-    const n = sumMonth(m, (t) => t.categoryId === c.id && t.type === 'masuk');
-    return n ? `Masuk ${short(n)} bulan ini` : 'Belum ada pemasukan';
-  }
-  const left = e.budget - e.spent;
-  const s = e.budget ? (left >= 0 ? `Sisa ${short(left)}` : `Lewat ${short(-left)}`) : `Terpakai ${short(e.spent)}`;
-  return s + (c.home === false ? ' · disembunyikan dari Beranda' : '');
-}
-
 function viewAmplop() {
   const m = state.month;
   const tgt = targetAt(m);
-  const row = (c) => {
-    const e = envelope(c.id, m);
-    const right = c.type === 'keluar' ? `<span class="num">${e.base ? short(e.base) + '/bln' : 'Tanpa limit'}</span>` : '';
-    return `<button class="row" data-edit-cat="${c.id}" style="${c.active ? '' : 'opacity:.5'}">${chip(c)}
-      <div class="mid"><b>${esc(c.name)}</b><small>${rowSub(c, e, m)}</small></div>
-      <span class="end">${right}${icon(UI.right)}</span></button>`;
-  };
   const out = cats().filter((c) => c.type === 'keluar');
   const inc = cats().filter((c) => c.type === 'masuk');
+  const totalBudget = out.filter((c) => c.active).reduce((s, c) => s + (limitAt(c.id, m) || 0), 0);
+  const empty = '<div class="empty" style="grid-column:1/-1">Belum ada.</div>';
   return `<div class="page-head"><h1>Amplop</h1>${monthPill()}</div>
   <div class="wrap">
-    <div class="glass group"><button class="row" data-act="target">
-      ${icon(UI.target, '', '--mark:#11998e')}
-      <div class="mid"><b>Target pendapatan</b><small>Berlaku mulai ${monthLabel(m)} sampai diubah</small></div>
-      <span class="end num">${tgt ? short(tgt) : 'Belum diatur'}${icon(UI.right)}</span></button></div>
-    <div class="sec-head"><h2>Pengeluaran</h2><span class="aside">Limit per bulan</span></div>
-    <div class="glass group">${out.map(row).join('') || '<div class="empty">Belum ada.</div>'}</div>
+    <div class="glass tank target">${targetCard(m)}${tgt ? '<button class="link t-edit" data-act="target">Ubah target</button>' : ''}</div>
+    <div class="sec-head"><h2>Pengeluaran</h2><span class="aside num">Budget ${short(totalBudget)}/bln</span></div>
+    <div class="env-grid">${out.map((c) => envCard(c, envelope(c.id, m), 'edit')).join('') || empty}</div>
     <div class="sec-head"><h2>Pemasukan</h2></div>
-    <div class="glass group">${inc.map(row).join('') || '<div class="empty">Belum ada.</div>'}</div>
+    <div class="env-grid">${inc.map((c) => incomeCard(c, m, tgt)).join('') || empty}</div>
     <button class="btn" data-act="new-cat">Tambah kategori</button>
-    <p class="sub" style="padding:0 4px">Sisa amplop otomatis pindah ke bulan berikutnya. Kalau lewat budget, kelebihannya ikut mengurangi amplop bulan depan.</p>
+    <p class="sub" style="padding:0 4px">Ketuk kotak untuk ubah nama, limit, atau ikon. Sisa amplop otomatis pindah ke bulan berikutnya. Kalau lewat budget, kelebihannya ikut mengurangi amplop bulan depan.</p>
   </div>`;
 }
 
@@ -459,10 +470,15 @@ function renderSync() {
    ========================================================= */
 const scrim = $('#scrim'), sheet = $('#sheet');
 function openSheet(html, mount) {
-  sheet.innerHTML = `<div class="grab"></div>${html}`;
+  // isi sheet dibuat elemen baru tiap buka, supaya listener klik sheet sebelumnya ikut terbuang
+  // (dulu listener menumpuk di #sheet: simpan kategori B ikut menimpa kategori A yang dibuka sebelumnya)
+  const body = document.createElement('div');
+  body.className = 'sheet-body';
+  body.innerHTML = `<div class="grab"></div>${html}`;
+  sheet.replaceChildren(body);
   scrim.classList.remove('hidden'); sheet.classList.remove('hidden');
   requestAnimationFrame(() => { scrim.classList.add('show'); sheet.classList.add('show'); });
-  mount?.(sheet);
+  mount?.(body);
 }
 function closeSheet() {
   scrim.classList.remove('show'); sheet.classList.remove('show');
