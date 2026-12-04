@@ -497,3 +497,45 @@ button:active, .nav a:active { transform: scale(.95); }
 .off-group > summary h2::after { content: "›"; display: inline-block; margin-left: 8px; color: var(--muted); transition: transform .25s; }
 .off-group[open] > summary h2::after { transform: rotate(90deg); }
 .off-group .env-grid { margin-bottom: 8px; }
+
+/* ---------- Tren ---------- */
+/* warna seri: hijau-toska = pendapatan, oranye = pengeluaran (lolos uji buta warna di dua mode) */
+:root { --s-in: #00b894; --s-out: #f47230; }
+:root[data-theme="dark"] { --s-in: #00a888; --s-out: #e76624; }
+
+.tren .glass + .glass { margin-top: 12px; }
+.tren .t-label { font-size: 13px; font-weight: 500; color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.sw.s-in { background: var(--s-in); } .sw.s-out { background: var(--s-out); }
+.flow2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.flow2 small { display: block; font-size: 12.5px; color: var(--muted); }
+.flow2 b { display: block; font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0 4px; }
+.chg { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.chg .ic { width: 13px; height: 13px; stroke-width: 2.4; }
+.legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.tren-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.tren-chart .grid { stroke: var(--line); stroke-width: 1; }
+.tren-chart .grid.base { stroke: var(--muted); stroke-opacity: .5; }
+.tren-chart text { font-family: inherit; fill: var(--muted); font-size: 10px; }
+.tren-chart .mx.on { fill: var(--text); font-weight: 600; }
+.tren-chart .dl { fill: var(--text); font-size: 10px; font-weight: 600; }
+.tren-chart .hit { fill: transparent; cursor: pointer; }
+.tren-chart .bar { transition: opacity .25s; }
+.tren-chart .s-in { fill: var(--s-in); } .tren-chart .s-out { fill: var(--s-out); }
+.tren-chart .grp:not(.on) .bar { opacity: .45; }
+.enter .tren-chart .bar { transform-box: fill-box; transform-origin: bottom; animation: barUp .6s cubic-bezier(.2,.8,.2,1) both; animation-delay: calc(var(--i) * 50ms + 120ms); }
+@keyframes barUp { from { transform: scaleY(0); } }
+:root[data-motion="off"] .tren-chart .bar { animation: none; }
+.t-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 6px; width: 100%; padding: 12px 16px; text-align: right; font-size: 13.5px; }
+.t-row > span:first-child { text-align: left; }
+.t-row + .t-row { border-top: 1px solid var(--line); }
+.t-row.t-head { font-size: 12px; color: var(--muted); padding-top: 10px; padding-bottom: 8px; }
+.t-row.on { background: var(--glass-shade); font-weight: 600; }
+.chg.t-ok { color: var(--ok-text); } .chg.t-bad { color: var(--bad-text); }
+
+/* ---------- Navbar v3: pil 5 tab + tombol catat terpisah ---------- */
+.nav { display: flex; align-items: center; gap: 10px; }
+.nav-in { flex: 1; min-width: 0; grid-template-columns: repeat(5, 1fr); }
+.nav > .fab { flex: none; width: 64px; height: 64px; justify-self: auto;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 0 0 1px rgba(10,31,68,.08); }
+.nav > .fab .ic { width: 28px; height: 28px; }

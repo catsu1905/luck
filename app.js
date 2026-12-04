@@ -246,7 +246,7 @@ function render() {
   const screen = v + '|' + state.month;
   const entering = screen !== lastScreen;
   lastScreen = screen;
-  app.innerHTML = v === 'home' ? viewHome() : v === 'riwayat' ? viewRiwayat() : v === 'amplop' ? viewAmplop() : viewAtur();
+  app.innerHTML = v === 'home' ? viewHome() : v === 'riwayat' ? viewRiwayat() : v === 'amplop' ? viewAmplop() : v === 'tren' ? viewTren() : viewAtur();
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.view === v));
   renderSync();
   fillWater();
@@ -446,6 +446,95 @@ function viewAmplop() {
       <div class="env-grid">${off.map((c) => (c.type === 'masuk' ? incomeCard(c, m, tgt) : envCard(c, envelope(c.id, m), 'edit'))).join('')}</div></details>` : ''}
     <button class="btn" data-act="new-cat">Tambah kategori</button>
     <p class="sub" style="padding:0 4px">Ketuk kotak untuk ubah nama, limit, ikon, atau hapus. Kategori yang dimatikan pindah ke bagian Nonaktif. Sisa amplop otomatis pindah ke bulan berikutnya. Kalau lewat budget, kelebihannya ikut mengurangi amplop bulan depan.</p>
+  </div>`;
+}
+
+/* =========================================================
+   Tren: pendapatan vs pengeluaran 6 bulan
+   ========================================================= */
+function monthFlow(m) {
+  const inc = sumMonth(m, (t) => t.type === 'masuk');
+  const out = sumMonth(m, (t) => t.type === 'keluar') - sumMonth(m, (t) => t.type === 'kembali');
+  return { m, inc, out };
+}
+const pctChange = (cur, prev) => (prev ? Math.round(((cur - prev) / prev) * 100) : null);
+
+// naik/turun dibanding bulan lalu. goodUp: untuk pendapatan naik = bagus, untuk pengeluaran turun = bagus
+function changeChip(cur, prev, goodUp, prevM) {
+  const p = pctChange(cur, prev);
+  const pm = monthLabel(prevM).split(' ')[0];
+  if (p === null) return `<span class="chg">Belum ada data ${pm}</span>`;
+  if (p === 0) return `<span class="chg">Sama dengan ${pm}</span>`;
+  const good = goodUp ? p > 0 : p < 0;
+  return `<span class="chg ${good ? 't-ok' : 't-bad'}">${icon(p > 0 ? UI.up : UI.down)}${Math.abs(p)}% dari ${pm}</span>`;
+}
+
+function trenChart(rows, sel) {
+  const W = 340, H = 190, L = 34, R = 4, T = 14, B = 22;
+  const pw = W - L - R, ph = H - T - B;
+  const max = Math.max(1, ...rows.flatMap((r) => [r.inc, r.out]));
+  const stepRaw = max / 3, mag = Math.pow(10, Math.floor(Math.log10(stepRaw)));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((v) => v >= stepRaw);
+  const top = step * 3;
+  const y = (v) => T + ph - (v / top) * ph;
+  const gw = pw / rows.length, bw = Math.min(16, (gw - 14) / 2);
+  const bar = (x, v, cls, i) => {
+    if (v <= 0) return '';
+    const h = Math.max(2, (v / top) * ph), yy = T + ph - h, r = Math.min(4, h / 2);
+    return `<path class="bar ${cls}" style="--i:${i}" d="M${x} ${T + ph}V${yy + r}q0-${r} ${r}-${r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${T + ph}Z"/>`;
+  };
+  let g = '';
+  for (let k = 0; k <= 3; k++) {
+    const yy = y(step * k);
+    g += `<line class="grid${k ? '' : ' base'}" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/><text class="ax" x="${L - 6}" y="${yy + 3.5}" text-anchor="end">${k ? short(step * k) : '0'}</text>`;
+  }
+  rows.forEach((r, i) => {
+    const cx = L + gw * i + gw / 2, x1 = cx - bw - 1, x2 = cx + 1;
+    const on = r.m === sel;
+    g += `<g class="grp${on ? ' on' : ''}" data-tren="${r.m}">
+      <rect class="hit" x="${L + gw * i}" y="${T}" width="${gw}" height="${ph + B}"/>
+      ${bar(x1, r.inc, 's-in', i)}${bar(x2, r.out, 's-out', i)}
+      ${on && r.inc > 0 ? `<text class="dl" x="${x1 + bw / 2}" y="${y(r.inc) - 4}" text-anchor="middle">${short(r.inc)}</text>` : ''}
+      ${on && r.out > 0 ? `<text class="dl" x="${x2 + bw / 2}" y="${y(r.out) - 4}" text-anchor="middle">${short(r.out)}</text>` : ''}
+      <text class="mx${on ? ' on' : ''}" x="${cx}" y="${H - 6}" text-anchor="middle">${monthLabel(r.m).split(' ')[0]}</text>
+    </g>`;
+  });
+  return `<svg class="tren-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik pendapatan dan pengeluaran 6 bulan">${g}</svg>`;
+}
+
+function viewTren() {
+  const end = state.month;
+  const rows = [];
+  for (let k = 5; k >= 0; k--) rows.push(monthFlow(shiftMonth(end, -k)));
+  const sel = rows.find((r) => r.m === state.trenSel) ? state.trenSel : end;
+  const cur = monthFlow(sel), prevM = shiftMonth(sel, -1), prev = monthFlow(prevM);
+  const diff = cur.inc - cur.out;
+  const ratio = cur.inc ? Math.round((cur.out / cur.inc) * 100) : null;
+  const withData = rows.filter((r) => r.inc || r.out);
+  const avg = (k) => (withData.length ? withData.reduce((s, r) => s + r[k], 0) / withData.length : 0);
+  const table = [...rows].reverse().map((r) => {
+    const d = r.inc - r.out;
+    return `<button class="t-row${r.m === sel ? ' on' : ''}" data-tren="${r.m}">
+      <span>${monthLabel(r.m)}</span><span class="num">${short(r.inc)}</span><span class="num">${short(r.out)}</span>
+      <span class="num ${d < 0 ? 't-bad' : d > 0 ? 't-ok' : ''}">${d > 0 ? '+' : ''}${short(d)}</span></button>`;
+  }).join('');
+  return `<div class="page-head"><h1>Tren</h1>${monthPill()}</div>
+  <div class="wrap tren">
+    <div class="glass card-pad">
+      <div class="t-label">${monthLabel(sel, true)}</div>
+      <div class="flow2">
+        <div><small><i class="sw s-in"></i>Pendapatan</small><b class="num">${count('tr-in', cur.inc, 'short')}</b>${changeChip(cur.inc, prev.inc, true, prevM)}</div>
+        <div><small><i class="sw s-out"></i>Pengeluaran</small><b class="num">${count('tr-out', cur.out, 'short')}</b>${changeChip(cur.out, prev.out, false, prevM)}</div>
+      </div>
+      <div class="sub">${diff >= 0 ? `<span class="t-ok">Surplus ${rp(diff)}</span>` : `<span class="t-bad">Defisit ${rp(-diff)}</span>`}${ratio !== null ? ` · pengeluaran ${ratio}% dari pendapatan` : ''}</div>
+    </div>
+    <div class="glass card-pad">
+      <div class="legend"><span><i class="sw s-in"></i>Pendapatan</span><span><i class="sw s-out"></i>Pengeluaran bersih</span></div>
+      ${trenChart(rows, sel)}
+      <div class="sub">Ketuk bulan di grafik untuk lihat detailnya. Pengeluaran bersih = keluar dikurangi sisa kembali.</div>
+    </div>
+    <div class="sec-head"><h2>6 bulan terakhir</h2><span class="aside num">Rata-rata ${short(avg('inc'))} / ${short(avg('out'))}</span></div>
+    <div class="glass group"><div class="t-row t-head"><span>Bulan</span><span>Masuk</span><span>Keluar</span><span>Selisih</span></div>${table}</div>
   </div>`;
 }
 
@@ -665,6 +754,8 @@ function amountSheet(title, hintText, value, onSave) {
    ========================================================= */
 document.addEventListener('click', async (e) => {
   if (sheet.contains(e.target)) return;
+  const tr = e.target.closest('[data-tren]'); // bulan di grafik Tren (elemen SVG, bukan tombol)
+  if (tr) { state.trenSel = tr.dataset.tren; render(); return; }
   const b = e.target.closest('button, a'); if (!b) return;
   const d = b.dataset;
   if (d.view) { e.preventDefault(); go(d.view); return; }
@@ -822,15 +913,17 @@ function demoData() {
    ========================================================= */
 applyTheme();
 applyMotion();
+// navbar: 5 tab dengan Beranda di tengah, tombol + terpisah di kanan (dekat jempol)
 document.querySelector('.nav').innerHTML = `<div class="nav-in glass">
-  <a href="#" data-view="home" aria-label="Beranda">${icon(UI.home)}<span class="lb">Beranda</span></a>
   <a href="#" data-view="riwayat" aria-label="Riwayat">${icon(UI.list)}<span class="lb">Riwayat</span></a>
-  <button class="fab" data-act="add" aria-label="Catat transaksi">${icon(UI.plus)}</button>
+  <a href="#" data-view="tren" aria-label="Tren">${icon(UI.tren)}<span class="lb">Tren</span></a>
+  <a href="#" data-view="home" aria-label="Beranda">${icon(UI.home)}<span class="lb">Beranda</span></a>
   <a href="#" data-view="amplop" aria-label="Amplop">${icon(UI.amplop)}<span class="lb">Amplop</span></a>
-  <a href="#" data-view="atur" aria-label="Atur">${icon(UI.atur)}<span class="lb">Atur</span></a></div>`;
+  <a href="#" data-view="atur" aria-label="Atur">${icon(UI.atur)}<span class="lb">Atur</span></a></div>
+  <button class="fab" data-act="add" aria-label="Catat transaksi">${icon(UI.plus)}</button>`;
 
 const params = new URLSearchParams(location.search);
-if (['home', 'riwayat', 'amplop', 'atur'].includes(params.get('view'))) state.view = params.get('view');
+if (['home', 'riwayat', 'tren', 'amplop', 'atur'].includes(params.get('view'))) state.view = params.get('view');
 render();
 if (['keluar', 'masuk', 'kembali'].includes(params.get('add'))) txSheet(null, params.get('add'));
 if (params.toString()) history.replaceState(null, '', location.pathname);
