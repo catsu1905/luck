@@ -155,11 +155,14 @@ async function flush() {
       catch (e) {
         if (!e.server) throw e;                // offline: berhenti, coba lagi nanti
         toast('Ditolak server: ' + e.message);  // data salah: buang dari antrean
+        state.resync = true;
       }
       state.queue.shift(); persist();
     }
   } catch { /* offline */ }
   state.syncing = false; renderSync();
+  // ada yang ditolak: ambil ulang data dari Sheets supaya tampilan sama dengan isi Sheets
+  if (state.resync && !state.queue.length) { state.resync = false; pull(); }
 }
 
 async function pull(silent = true) {
@@ -194,6 +197,13 @@ const actions = {
     mutate('saveCategory', c, () => {
       const i = state.data.categories.findIndex((x) => x.id === c.id);
       if (i >= 0) state.data.categories[i] = { ...state.data.categories[i], ...c }; else state.data.categories.push(c);
+    });
+  },
+  deleteCategory(id) {
+    mutate('deleteCategory', { id }, () => {
+      state.data.categories = state.data.categories.filter((c) => c.id !== id);
+      state.data.limits = state.data.limits.filter((l) => l.categoryId !== id);
+      delete state.data.settings['carry.' + id];
     });
   },
   setLimit(l) {
@@ -407,8 +417,9 @@ function viewRiwayat() {
 function viewAmplop() {
   const m = state.month;
   const tgt = targetAt(m);
-  const out = cats().filter((c) => c.type === 'keluar');
-  const inc = cats().filter((c) => c.type === 'masuk');
+  const out = cats().filter((c) => c.type === 'keluar' && c.active);
+  const inc = cats().filter((c) => c.type === 'masuk' && c.active);
+  const off = cats().filter((c) => !c.active);
   const totalBudget = out.filter((c) => c.active).reduce((s, c) => s + (limitAt(c.id, m) || 0), 0);
   const empty = '<div class="empty" style="grid-column:1/-1">Belum ada.</div>';
   return `<div class="page-head"><h1>Amplop</h1>${monthPill()}</div>
@@ -418,8 +429,10 @@ function viewAmplop() {
     <div class="env-grid">${out.map((c) => envCard(c, envelope(c.id, m), 'edit')).join('') || empty}</div>
     <div class="sec-head"><h2>Pemasukan</h2></div>
     <div class="env-grid">${inc.map((c) => incomeCard(c, m, tgt)).join('') || empty}</div>
+    ${off.length ? `<details class="off-group"><summary class="sec-head"><h2>Nonaktif</h2><span class="aside">${off.length} kategori</span></summary>
+      <div class="env-grid">${off.map((c) => (c.type === 'masuk' ? incomeCard(c, m, tgt) : envCard(c, envelope(c.id, m), 'edit'))).join('')}</div></details>` : ''}
     <button class="btn" data-act="new-cat">Tambah kategori</button>
-    <p class="sub" style="padding:0 4px">Ketuk kotak untuk ubah nama, limit, atau ikon. Sisa amplop otomatis pindah ke bulan berikutnya. Kalau lewat budget, kelebihannya ikut mengurangi amplop bulan depan.</p>
+    <p class="sub" style="padding:0 4px">Ketuk kotak untuk ubah nama, limit, ikon, atau hapus. Kategori yang dimatikan pindah ke bagian Nonaktif. Sisa amplop otomatis pindah ke bulan berikutnya. Kalau lewat budget, kelebihannya ikut mengurangi amplop bulan depan.</p>
   </div>`;
 }
 
@@ -587,6 +600,7 @@ function catSheet(cat) {
     ${isNew ? '' : `<div class="row" style="padding:16px 0 0"><div class="mid"><b>Aktif</b><small>Nonaktifkan untuk menyembunyikan tanpa menghapus riwayat</small></div>
       <label class="toggle"><input type="checkbox" id="cactive" ${c.active ? 'checked' : ''}/><i></i></label></div>`}
     <button class="btn" id="saveCat">Simpan</button>
+    ${isNew ? '' : '<button class="btn ghost danger" id="delCat">Hapus kategori</button>'}
   `, (root) => {
     draw(root);
     bindAmount(root.querySelector('#climit'));
@@ -595,6 +609,13 @@ function catSheet(cat) {
       if (b.dataset.ctype) { type = b.dataset.ctype; draw(root); }
       if (b.dataset.icon) { ic = b.dataset.icon; draw(root); }
       if (b.hasAttribute('data-close')) closeSheet();
+      if (b.id === 'delCat') {
+        const n = state.data.transactions.filter((t) => t.categoryId === c.id).length;
+        if (n) return toast(`Masih ada ${n} transaksi di kategori ini. Matikan "Aktif" supaya pindah ke bawah.`);
+        if (!confirm(`Hapus kategori ${c.name}? Limitnya ikut terhapus.`)) return;
+        actions.deleteCategory(c.id); closeSheet(); toast('Kategori dihapus');
+        return;
+      }
       if (b.id === 'saveCat') {
         const name = root.querySelector('#cname').value.trim();
         if (!name) return toast('Isi nama kategorinya');
