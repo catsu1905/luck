@@ -67,7 +67,8 @@ const catById = (id) => state.data.categories.find((c) => c.id === id);
 
 function valueAt(list, month) {
   let best = null;
-  for (const x of list) if (x.month <= month && (!best || x.month > best.month)) best = x;
+  // baris belakangan menang kalau bulannya sama (data lama di Sheets bisa punya baris dobel)
+  for (const x of list) if (x.month <= month && (!best || x.month >= best.month)) best = x;
   return best ? best.v : 0;
 }
 const limitList = (catId) => state.data.limits.filter((l) => l.categoryId === catId).map((l) => ({ month: l.month, v: l.limit }));
@@ -180,11 +181,23 @@ async function pull(silent = true) {
   } finally { state.syncing = false; renderSync(); }
 }
 
+// Sheets kadang menyimpan "2026-12" / "2026-12-04" sebagai tanggal, lalu API mengirimnya sebagai
+// timestamp UTC ("2026-12-03T17:00:00.000Z" = 4 Des di WIB). Ubah balik ke tanggal lokal.
+function localDay(v) {
+  const x = String(v ?? '');
+  if (!/T.*(Z|[+-]\d\d:?\d\d)$/.test(x)) return x.slice(0, 10);
+  const d = new Date(x);
+  if (isNaN(d)) return x.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+const localMonth = (v) => localDay(v).slice(0, 7);
+
 function normalize(d) {
   return {
     categories: (d.categories || []).map((c) => ({ ...c, order: Number(c.order) || 0, active: c.active !== false, home: c.home !== false })),
-    limits: d.limits || [], targets: d.targets || [],
-    transactions: (d.transactions || []).map((t) => ({ ...t, amount: Number(t.amount) || 0, date: String(t.date).slice(0, 10) })),
+    limits: (d.limits || []).map((l) => ({ ...l, month: localMonth(l.month), limit: Number(l.limit) || 0 })),
+    targets: (d.targets || []).map((t) => ({ ...t, month: localMonth(t.month), target: Number(t.target) || 0 })),
+    transactions: (d.transactions || []).map((t) => ({ ...t, amount: Number(t.amount) || 0, date: localDay(t.date) })),
     settings: d.settings || {},
   };
 }
@@ -208,13 +221,13 @@ const actions = {
   },
   setLimit(l) {
     mutate('setLimit', l, () => {
-      const x = state.data.limits.find((y) => y.month === l.month && y.categoryId === l.categoryId);
+      const x = state.data.limits.findLast((y) => y.month === l.month && y.categoryId === l.categoryId);
       if (x) x.limit = l.limit; else state.data.limits.push(l);
     });
   },
   setTarget(t) {
     mutate('setTarget', t, () => {
-      const x = state.data.targets.find((y) => y.month === t.month);
+      const x = state.data.targets.findLast((y) => y.month === t.month);
       if (x) x.target = t.target; else state.data.targets.push(t);
     });
   },
