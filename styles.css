@@ -482,3 +482,11 @@ button:active, .nav a:active { transform: scale(.95); }
    Blur hanya dipakai di yang memang menimpa sesuatu: kartu yang naik ke header, nav, sheet. */
 .wrap .glass:not(.lift) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .tank { contain: paint; }
+
+/* iPhone: input tanggal punya lebar bawaan sendiri dan bikin sheet bisa digeser ke samping */
+.sheet { overflow-x: hidden; overscroll-behavior: contain; }
+.sheet-body { min-width: 0; }
+.field { box-sizing: border-box; max-width: 100%; min-width: 0; }
+.field[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-height: 48px; line-height: 1.3; color: var(--text); }
+.field[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.field[type="date"]::-webkit-calendar-picker-indicator { opacity: .6; }
