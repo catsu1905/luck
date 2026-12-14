@@ -1,5 +1,5 @@
 import { CATEGORY_ICONS, UI, icon, catIcon } from './icons.js';
-import { mountWater } from './water.js';
+import { coins, mountCoins } from './coins.js';
 
 /* =========================================================
    Penyimpanan & status
@@ -120,7 +120,6 @@ function catColor(cat) {
 // ikon kategori tanpa kotak, diwarnai sesuai kategori
 const chip = (cat) => catIcon(cat?.icon, '', `--mark:${catColor(cat)}`);
 // air: lvl 0-100, kelas ok/warn/bad/target, key untuk animasi dari level sebelumnya
-const water = (key, lvl, cls) => `<canvas class="water water-cv" aria-hidden="true" data-wkey="${key}" data-kind="${cls}" data-lvl="${Math.max(0, Math.min(100, Math.round(lvl)))}"></canvas>`;
 
 /* =========================================================
    Data: lokal dulu, lalu antre ke Google Sheets
@@ -249,7 +248,7 @@ function render() {
   app.innerHTML = v === 'home' ? viewHome() : v === 'riwayat' ? viewRiwayat() : v === 'amplop' ? viewAmplop() : v === 'tren' ? viewTren() : viewAtur();
   document.querySelectorAll('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.view === v));
   renderSync();
-  fillWater();
+  mountCoins(app, { motionOff: motionOff() });
   runCounters();
   app.classList.toggle('enter', entering);
   if (entering) {
@@ -280,7 +279,6 @@ function runCounters() {
   });
 }
 
-function fillWater() { mountWater(app, { motionOff: motionOff() }); }
 
 
 function monthPill() {
@@ -292,14 +290,15 @@ function monthPill() {
   </div>`;
 }
 
-// kartu amplop berisi air: air = sisa amplop, makin dipakai makin surut.
+// kartu amplop: tumpukan koin = sisa amplop, makin dipakai makin sedikit.
+// urutan baca: nama → angka sisa → 'dari X' → baris status (persen kiri, koin kanan, satu garis dasar)
 // mode 'cat' (Beranda) → ketuk untuk catat; mode 'edit' (tab Amplop) → ketuk untuk ubah kategori
 function envCard(c, e, mode) {
   const used = e.budget > 0 ? Math.round((e.spent / e.budget) * 100) : (e.spent > 0 ? 100 : 0);
   const rest = e.budget > 0 ? Math.max(0, 100 - used) : 0;
   const lv = rest > 30 ? 'ok' : rest > 10 ? 'warn' : 'bad';
   const left = e.budget - e.spent;
-  const carry = e.carry ? `<div class="fig num">${e.carry > 0 ? 'termasuk +' + short(e.carry) : 'dipotong ' + short(-e.carry)} bln lalu</div>` : '';
+  const carry = e.carry ? `<div class="fig num">${e.carry > 0 ? '+' : '−'}${short(Math.abs(e.carry))} bln lalu</div>` : '';
   const attr = mode === 'edit' ? `data-edit-cat="${c.id}"` : `data-cat="${c.id}"`;
   const off = mode === 'edit' && !c.active;
   const tags = mode === 'edit' ? (off ? 'Nonaktif' : c.home === false ? 'Tidak di Beranda' : '') : '';
@@ -308,26 +307,25 @@ function envCard(c, e, mode) {
     ? `${count('env-' + c.id, left, 'short')}<small>${left >= 0 ? 'sisa' : 'lewat'}</small>`
     : `${count('env-' + c.id, e.spent, 'short')}<small>terpakai</small>`;
   return `<button class="env glass tank${off ? ' off' : ''}" ${attr}>
-    ${water('env-' + c.id, rest, lv)}
-    <span class="mark" style="--mark:${catColor(c)}">${catIcon(c.icon)}</span>
     <div class="name">${esc(c.name)}</div>
     <div class="big num ${left < 0 && e.budget > 0 ? 't-bad' : ''}">${big}</div>
     <div class="fig num">${e.budget > 0 ? 'dari ' + short(e.budget) : mode === 'edit' ? 'ketuk untuk atur limit' : ''}</div>${carry}
-    <div class="foot"><span class="num t-${lv}">${foot}</span>${tags ? `<span>${tags}</span>` : ''}</div>
+    ${tags ? `<div class="fig">${tags}</div>` : ''}
+    <div class="foot"><span class="num t-${lv}">${foot}</span></div>
+    ${coins('env-' + c.id, rest / 100, { plate: e.budget > 0 })}
   </button>`;
 }
 
-// kartu pemasukan: air naik sesuai porsinya terhadap target bulan itu
+// kartu pemasukan: koin bertambah sesuai porsinya terhadap target bulan itu
 function incomeCard(c, m, tgt) {
   const n = sumMonth(m, (t) => t.categoryId === c.id && t.type === 'masuk');
   const pct = tgt ? Math.min(100, Math.round((n / tgt) * 100)) : (n ? 100 : 0);
   return `<button class="env glass tank${c.active ? '' : ' off'}" data-edit-cat="${c.id}">
-    ${water('inc-' + c.id, pct, 'target')}
-    <span class="mark" style="--mark:${catColor(c)}">${catIcon(c.icon)}</span>
     <div class="name">${esc(c.name)}</div>
     <div class="big num">${count('inc-' + c.id, n, 'short')}<small>masuk</small></div>
-    <div class="fig num">${tgt ? pct + '% dari target' : 'bulan ini'}</div>
-    <div class="foot"><span class="num">${c.active ? '' : 'Nonaktif'}</span></div>
+    <div class="fig">${c.active ? 'bulan ini' : 'Nonaktif'}</div>
+    <div class="foot"><span class="num t-ok">${tgt ? pct + '% target' : ''}</span></div>
+    ${coins('inc-' + c.id, pct / 100, { plate: false })}
   </button>`;
 }
 
@@ -337,21 +335,21 @@ function targetCard(m) {
   const isPast = m < monthOf(today());
   const tPct = tgt ? Math.round((inc / tgt) * 100) : 0;
 
-  const tMark = `<span class="mark">${icon(UI.target)}</span>`;
   let targetHtml;
   if (!tgt) {
-    targetHtml = `${tMark}<div class="target-row"><span class="t-label">Target pendapatan</span>
+    targetHtml = `<div class="target-row"><span class="t-label">Target pendapatan</span>
       <button class="link" data-act="target">Atur target</button></div>
       <div class="sub">Belum ada target untuk ${monthLabel(m, true)}.</div>`;
   } else {
     const done = inc >= tgt;
     const status = done ? `<span class="t-ok">Tercapai</span>` : isPast ? `<span class="t-bad">Tidak tercapai, kurang ${rp(tgt - inc)}</span>` : `Kurang ${rp(tgt - inc)} lagi`;
-    // air naik: makin penuh makin dekat target
-    targetHtml = `${water('target', tPct, 'target')}${tMark}
-      <div class="target-row"><span class="t-label">Target pendapatan</span>
+    // koin bertambah: makin tinggi tumpukannya makin dekat target
+    targetHtml = `<div class="target-row"><span class="t-label">Target pendapatan</span>
         <span class="pct num ${done ? 't-ok' : ''}">${tPct}%</span></div>
       <div class="target-val num">${count('tinc', inc, 'rp')} <span class="suf">/ ${short(tgt)}</span></div>
-      <div class="sub">${status}</div>`;
+      <div class="sub">${status}</div>
+      <div class="t-bar"><b style="width:${Math.min(100, tPct)}%"></b></div>
+      ${coins('target', tPct / 100, { plate: false })}`;
   }
 
   return targetHtml;

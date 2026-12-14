@@ -302,8 +302,6 @@ button { cursor: pointer; border: 0; background: none; padding: 0; }
 
 :root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
 
-/* gelap: teks di atas air pakai putih biar kontras tetap aman, status dibawa warna air */
-:root[data-theme="dark"] .env .foot span { color: rgba(237,242,250,.92) !important; }
 
 /* =========================================================
    Tipografi Rubik — hierarki lewat ukuran + ketebalan
@@ -539,3 +537,33 @@ button:active, .nav a:active { transform: scale(.95); }
 .nav > .fab { flex: none; width: 64px; height: 64px; justify-self: auto;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 0 0 1px rgba(10,31,68,.08); }
 .nav > .fab .ic { width: 28px; height: 28px; }
+
+/* ---------- Koin (ganti air) ----------
+   Tumpukan koin: 2 di belakang (kiri paling tinggi), 1 di depan. Bergerak hanya saat jumlahnya berubah, lalu diam.
+   Urutan baca kartu: nama → angka sisa → 'dari X' → baris status (persen kiri + koin kanan, satu garis dasar). */
+:root { --coin-face: #F6C744; --coin-hi: #FFE59A; --coin-rim: #D9A21E; --coin-edge: #A8730E; --coin-line: rgba(122,80,6,.45); --slot: rgba(15,27,45,.2); }
+:root[data-theme="dark"] { --slot: rgba(255,255,255,.18); }
+.tank > .pile.pile { position: absolute; right: 14px; bottom: 19px; width: 52px; height: 50px; pointer-events: none; transform-origin: 100% 100%; z-index: 1; }
+.pile .coin { position: absolute; width: 28px; height: 10px; border-radius: 50%; left: var(--l); bottom: var(--b); z-index: var(--z);
+  background: radial-gradient(ellipse at 40% 35%, var(--coin-hi), var(--coin-face) 55%, var(--coin-rim) 100%);
+  box-shadow: 0 4px 0 var(--coin-edge), 0 4px 0 1px rgba(0,0,0,.14);
+  transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .35s ease; transition-delay: var(--d, 0s); }
+.pile .coin::after { content: ""; position: absolute; inset: 2px 5px; border-radius: 50%; border: 1.2px solid var(--coin-line); }
+.pile .coin.gone { opacity: 0; transform: translateY(-14px); }
+.pile .coin.drop { animation: coinDrop .5s cubic-bezier(.25,1.25,.5,1) both; animation-delay: var(--d, 0s); }
+@keyframes coinDrop { from { opacity: 0; transform: translateY(-24px); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+.pile .plate { position: absolute; left: 10px; bottom: 0; width: 32px; height: 11px; border-radius: 50%; border: 1.5px dashed var(--slot); opacity: 0; transition: opacity .3s .3s; }
+.pile.empty .plate { opacity: 1; }
+.pile.no-plate .plate { display: none; }
+
+.env .name { color: var(--muted); }
+.env .fig { max-width: calc(100% - 40px); }
+.env { min-height: 172px; }
+.env .foot { padding-top: 16px; line-height: 16px; justify-content: flex-start; position: relative; z-index: 2; }
+
+.target { min-height: 150px; }
+.target .sub, .target .t-bar { max-width: calc(100% - 112px); }
+.target .target-val { white-space: nowrap; }
+.t-bar { height: 6px; border-radius: 99px; background: var(--line); margin-top: 12px; overflow: hidden; position: relative; z-index: 2; }
+.t-bar b { display: block; height: 100%; background: var(--g-target); border-radius: inherit; transition: width .6s cubic-bezier(.3,1.2,.5,1); }
+.target > .pile.pile { right: 18px; bottom: 18px; transform: scale(1.7); }

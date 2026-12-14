@@ -1,6 +1,6 @@
 // Cache tampilan aplikasi supaya bisa dibuka offline. Data API tidak di-cache di sini.
-const CACHE = 'luck-v20';
-const SHELL = ['./', './index.html', './styles.css', './app.js', './icons.js', './water.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-180.png'];
+const CACHE = 'luck-v21';
+const SHELL = ['./', './index.html', './styles.css', './app.js', './icons.js', './coins.js', './manifest.webmanifest', './icons/icon.svg', './icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
