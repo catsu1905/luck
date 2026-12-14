@@ -14,11 +14,37 @@ const TENSION = 0.022;
 const DAMP = 0.028;
 const SPREAD = 0.22;
 
+// ---- hemat baterai ----
+// Air cukup halus di 30fps. Kalau tidak disentuh beberapa detik, turun ke 15fps (gelombang pelan, mata tidak bisa bedain).
+// Waktu scroll, air dibekukan sebentar: scroll jadi mulus dan blur navbar tidak perlu dihitung ulang tiap frame.
+// Kalau HP kelihatan keberatan (frame telat terus), fps diturunkan lagi otomatis.
+const FPS_ACTIVE = 30;
+const FPS_IDLE = 15;
+const IDLE_AFTER = 5000;   // ms tanpa sentuhan / perubahan level
+const MAX_DPR = 1.5;       // air itu gradasi lembut; resolusi 2-3x cuma buang GPU
+const SUBSTEP = 1.25;      // langkah fisika maksimum (satuan frame 60fps) supaya pegas tetap stabil di fps rendah
+
 const tanks = new Map(); // key → state, bertahan antar-render supaya air tidak mulai dari nol lagi
 let raf = 0, last = 0, alpha = 0.5, dark = false, frame = 0, still = false;
+let lastPoke = 0, scrolling = false, scrollTimer = 0, slow = 0, throttle = 1;
 // hanya kotak yang kelihatan di layar yang dihitung & digambar
 const seen = new WeakSet();
-const io = new IntersectionObserver((es) => es.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target))), { rootMargin: '80px' });
+const io = new IntersectionObserver((es) => {
+  es.forEach((e) => (e.isIntersecting ? seen.add(e.target) : seen.delete(e.target)));
+  kick();
+}, { rootMargin: '80px' });
+
+let sheetEl = null;
+function sheetOpen() { sheetEl ||= document.getElementById('sheet'); return !!sheetEl && !sheetEl.classList.contains('hidden'); }
+
+function kick() { if (!raf && tanks.size) { last = performance.now() - 1000; raf = requestAnimationFrame(tick); } }
+function poke() { lastPoke = performance.now(); kick(); }
+
+addEventListener('scroll', () => {
+  scrolling = true;
+  clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => { scrolling = false; }, 140);
+}, { passive: true });
 
 function makeState(level) {
   return {
@@ -44,6 +70,7 @@ export function mountWater(root, { motionOff }) {
     io.observe(cv);
     s.ctx = cv.getContext('2d');
     s.w = 0; // paksa ukur ulang
+    s.drawnStill = false;
     if (changed && !still) s.vel += (lvl > s.pos ? 1 : -1) * 0.4; // sentakan awal
     if (still) s.pos = lvl;
     // sentuh kartu → air beriak di titik sentuhan
@@ -51,10 +78,11 @@ export function mountWater(root, { motionOff }) {
       const r = cv.getBoundingClientRect();
       const i = Math.round(((e.clientX - r.left) / r.width) * (N - 1));
       for (let j = -2; j <= 2; j++) if (s.v[i + j] !== undefined) s.v[i + j] += (3 - Math.abs(j)) * -1.6;
+      poke();
     }, { passive: true });
   });
   readTheme();
-  if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
+  poke();
 }
 
 function readTheme() {
@@ -64,22 +92,33 @@ function readTheme() {
 }
 
 function tick(now) {
-  // layar 120Hz (iPhone): cukup 60fps, sisanya dilewati supaya hemat baterai & tidak patah-patah
-  if (now - last < 14) { raf = requestAnimationFrame(tick); return; }
-  const dt = Math.min(2.5, (now - last) / 16.667); // 1 = satu frame 60fps
+  raf = requestAnimationFrame(tick);
+  const idle = now - lastPoke > IDLE_AFTER;
+  const interval = (1000 / (idle ? FPS_IDLE : FPS_ACTIVE)) * throttle;
+  // form terbuka = air ketutup kaca blur; tidak usah digerakkan (blur di atas animasi itu yang paling bikin panas)
+  if (scrolling || sheetOpen() || now - last < interval - 3) return;
+  const dt = Math.min(6, (now - last) / 16.667); // 1 = satu frame 60fps
   last = now;
   frame++;
   if (frame % 30 === 0) readTheme();
+  const t0 = performance.now();
   let alive = 0;
-  for (const [key, s] of tanks) {
+  for (const s of tanks.values()) {
     if (!s.canvas || !s.canvas.isConnected) { if (s.canvas) s.canvas = null; continue; }
     alive++;
     if (!seen.has(s.canvas)) continue;
-    if (!still) step(s, dt, now);
+    if (still) { if (s.drawnStill) continue; s.drawnStill = true; draw(s, now); continue; }
+    // pecah jadi langkah kecil: fisika tetap sama walau fps diturunkan
+    const n = Math.ceil(dt / SUBSTEP);
+    for (let k = 0; k < n; k++) step(s, dt / n, now);
     draw(s, now);
   }
-  if (alive === 0) { raf = 0; return; }
-  raf = requestAnimationFrame(tick);
+  // HP keberatan? kalau frame terus-terusan mahal, kurangi fps lagi (dan naikkan kembali kalau sudah ringan)
+  const cost = performance.now() - t0;
+  if (cost > 8) { if (++slow > 20) { throttle = Math.min(2, throttle + 0.5); slow = 0; } }
+  else if (cost < 3 && throttle > 1) { if (--slow < -60) { throttle -= 0.5; slow = 0; } }
+  // berhenti total kalau tidak ada air, atau mode gerak dimatikan (cukup digambar sekali)
+  if (alive === 0 || still) { cancelAnimationFrame(raf); raf = 0; }
 }
 
 function step(s, dt, now) {
@@ -129,7 +168,7 @@ function draw(s, now) {
   const cv = s.canvas, ctx = s.ctx;
   if (!s.w) {
     const r = cv.getBoundingClientRect();
-    const dpr = Math.min(2, devicePixelRatio || 1);
+    const dpr = Math.min(MAX_DPR, devicePixelRatio || 1);
     s.grad = null;
     s.w = r.width; s.hgt = r.height;
     cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
@@ -145,15 +184,12 @@ function draw(s, now) {
 
   for (const layer of [1, 0]) {
     const off = layer ? -4 : 0;
+    // hitung tinggi permukaan sekali, dipakai untuk isi & garis kilap
+    const ys = s.ys || (s.ys = new Float32Array(N));
+    for (let i = 0; i < N; i++) ys[i] = baseY + off + surface(s, i, t, layer);
     ctx.beginPath();
-    let px = 0, py = baseY + off + surface(s, 0, t, layer);
-    ctx.moveTo(-2, py);
-    for (let i = 1; i < N; i++) {
-      const x = (i / (N - 1)) * W;
-      const y = baseY + off + surface(s, i, t, layer);
-      ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
-      px = x; py = y;
-    }
+    ctx.moveTo(-2, ys[0]);
+    const py = curve(ctx, ys, W);
     ctx.lineTo(W + 2, py);
     ctx.lineTo(W + 2, H + 2);
     ctx.lineTo(-2, H + 2);
@@ -168,14 +204,8 @@ function draw(s, now) {
 
     if (!layer) { // garis kilap di permukaan
       ctx.beginPath();
-      px = 0; py = baseY + surface(s, 0, t, 0);
-      ctx.moveTo(0, py);
-      for (let i = 1; i < N; i++) {
-        const x = (i / (N - 1)) * W;
-        const y = baseY + surface(s, i, t, 0);
-        ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
-        px = x; py = y;
-      }
+      ctx.moveTo(0, ys[0]);
+      curve(ctx, ys, W);
       ctx.globalAlpha = dark ? 0.35 : 0.6;
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.4;
@@ -185,7 +215,17 @@ function draw(s, now) {
   ctx.globalAlpha = 1;
 }
 
-addEventListener('resize', () => { for (const s of tanks.values()) s.w = 0; });
+function curve(ctx, ys, W) {
+  let px = 0, py = ys[0];
+  for (let i = 1; i < N; i++) {
+    const x = (i / (N - 1)) * W, y = ys[i];
+    ctx.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+    px = x; py = y;
+  }
+  return py;
+}
+
+addEventListener('resize', () => { for (const s of tanks.values()) { s.w = 0; s.drawnStill = false; } kick(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !raf && tanks.size) { last = performance.now(); raf = requestAnimationFrame(tick); }
+  if (document.visibilityState === 'visible') poke();
 });
